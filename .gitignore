@@ -1,0 +1,38 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.turbo/
+.vite/
+target/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# Databases, caches & local storage
+*.db
+*.sqlite
+.cache/
+tmp/
+
+# Android
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+*.apk
+*.aab
+*.keystore
+
+# Desktop / Tauri
+apps/desktop/src-tauri/target/
+apps/desktop/clouddisk-vfs/target/
+apps/desktop/src-tauri/gen/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*

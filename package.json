@@ -1,0 +1,21 @@
+{
+  "name": "clouddisk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CloudDisk - Unified multi-account Cloudflare R2 virtual storage platform (Windows Z:, Web, Android)",
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "build": "pnpm -r --filter ./packages/* --filter ./services/* --filter ./apps/web build",
+    "test": "pnpm -r --filter ./packages/* --filter ./services/* test",
+    "dev:api": "pnpm --filter @clouddisk/api start:dev",
+    "dev:worker": "pnpm --filter @clouddisk/worker start:dev",
+    "dev:web": "pnpm --filter @clouddisk/web dev",
+    "db:migrate": "pnpm --filter @clouddisk/api prisma:migrate",
+    "db:generate": "pnpm --filter @clouddisk/api prisma:generate",
+    "test:acceptance": "pnpm --filter @clouddisk/acceptance test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  }
+}

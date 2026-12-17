@@ -1,0 +1,290 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                    String      @id @default(uuid()) @db.Uuid
+  email                 String      @unique @db.VarChar(255)
+  passwordHash          String      @map("password_hash")
+  status                String      @default("active") @db.VarChar(30)
+  defaultChunkSizeBytes BigInt      @default(268435456) @map("default_chunk_size_bytes")
+  allocationPolicy      String      @default("fill_first") @map("allocation_policy") @db.VarChar(30)
+  roundRobinCursor      Int         @default(0) @map("round_robin_cursor")
+  createdAt             DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  r2Accounts R2Account[]
+  devices    Device[]
+  files      FileNode[]
+  uploadJobs UploadJob[]
+  syncEvents SyncEvent[]
+  auditLogs  AuditLog[]
+
+  @@map("users")
+}
+
+model Device {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  deviceName       String    @map("device_name") @db.VarChar(120)
+  platform         String    @db.VarChar(30)
+  refreshTokenHash String?   @map("refresh_token_hash")
+  lastSeen         DateTime  @default(now()) @map("last_seen") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  uploadJobs UploadJob[]
+  fileLocks  FileLock[]
+  syncEvents SyncEvent[]
+  auditLogs  AuditLog[]
+
+  @@index([userId])
+  @@map("devices")
+}
+
+model R2Account {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @map("user_id") @db.Uuid
+  name               String   @db.VarChar(120)
+  accountId          String   @map("account_id") @db.VarChar(120)
+  endpoint           String   @db.VarChar(500)
+  encryptedAccessKey String   @map("encrypted_access_key")
+  encryptedSecretKey String   @map("encrypted_secret_key")
+  accessKeyIv        String   @map("access_key_iv")
+  accessKeyTag       String   @map("access_key_tag")
+  secretKeyIv        String   @map("secret_key_iv")
+  secretKeyTag       String   @map("secret_key_tag")
+  status             String   @default("active") @db.VarChar(30)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buckets Bucket[]
+
+  @@index([userId])
+  @@map("r2_accounts")
+}
+
+model Bucket {
+  id            String   @id @default(uuid()) @db.Uuid
+  r2AccountId   String   @map("r2_account_id") @db.Uuid
+  bucketName    String   @map("bucket_name") @db.VarChar(255)
+  capacityBytes BigInt   @map("capacity_bytes")
+  usedBytes     BigInt   @default(0) @map("used_bytes")
+  reservedBytes BigInt   @default(0) @map("reserved_bytes")
+  priority      Int      @default(100)
+  enabled       Boolean  @default(true)
+  status        String   @default("active") @db.VarChar(30)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  r2Account    R2Account            @relation(fields: [r2AccountId], references: [id], onDelete: Cascade)
+  chunks       FileChunk[]
+  uploadParts  UploadPart[]
+  reservations StorageReservation[]
+
+  @@unique([r2AccountId, bucketName])
+  @@index([r2AccountId])
+  @@map("buckets")
+}
+
+model FileNode {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  parentId       String?   @map("parent_id") @db.Uuid
+  name           String    @db.VarChar(1024)
+  mimeType       String?   @map("mime_type") @db.VarChar(255)
+  sizeBytes      BigInt    @default(0) @map("size_bytes")
+  checksumSha256 String?   @map("checksum_sha256") @db.VarChar(64)
+  fileType       String    @map("file_type") @db.VarChar(20)
+  status         String    @default("uploading") @db.VarChar(30)
+  currentVersion Int       @default(1) @map("current_version")
+  etag           String    @default(uuid()) @db.VarChar(64)
+  isE2ee         Boolean   @default(false) @map("is_e2ee")
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent     FileNode?     @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children   FileNode[]    @relation("FolderHierarchy")
+  chunks     FileChunk[]
+  versions   FileVersion[]
+  uploadJobs UploadJob[]
+  locks      FileLock[]
+  shares     ShareLink[]
+  syncEvents SyncEvent[]
+
+  @@index([userId, parentId, status])
+  @@index([userId, name])
+  @@map("files")
+}
+
+model FileChunk {
+  id             String   @id @default(uuid()) @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  versionNumber  Int      @default(1) @map("version_number")
+  bucketId       String   @map("bucket_id") @db.Uuid
+  chunkIndex     Int      @map("chunk_index")
+  objectKey      String   @map("object_key")
+  offsetBytes    BigInt   @default(0) @map("offset_bytes")
+  sizeBytes      BigInt   @map("size_bytes")
+  checksumSha256 String?  @map("checksum_sha256") @db.VarChar(64)
+  status         String   @default("pending") @db.VarChar(30)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  file   FileNode @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  bucket Bucket   @relation(fields: [bucketId], references: [id], onDelete: Restrict)
+
+  @@unique([fileId, versionNumber, chunkIndex])
+  @@unique([bucketId, objectKey])
+  @@index([fileId, versionNumber])
+  @@index([bucketId])
+  @@map("file_chunks")
+}
+
+model FileVersion {
+  id              String   @id @default(uuid()) @db.Uuid
+  fileId          String   @map("file_id") @db.Uuid
+  versionNumber   Int      @map("version_number")
+  sizeBytes       BigInt   @map("size_bytes")
+  checksumSha256  String?  @map("checksum_sha256") @db.VarChar(64)
+  manifestVersion Int      @default(1) @map("manifest_version")
+  manifestJson    Json     @map("manifest_json")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  file FileNode @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, versionNumber])
+  @@map("file_versions")
+}
+
+model UploadJob {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  deviceId       String?  @map("device_id") @db.Uuid
+  versionNumber  Int      @default(1) @map("version_number")
+  status         String   @default("in_progress") @db.VarChar(30)
+  chunkSizeBytes BigInt   @map("chunk_size_bytes")
+  totalBytes     BigInt   @map("total_bytes")
+  completedBytes BigInt   @default(0) @map("completed_bytes")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file         FileNode             @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  device       Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  parts        UploadPart[]
+  reservations StorageReservation[]
+
+  @@index([userId, status])
+  @@map("upload_jobs")
+}
+
+model UploadPart {
+  id         String   @id @default(uuid()) @db.Uuid
+  jobId      String   @map("job_id") @db.Uuid
+  chunkIndex Int      @map("chunk_index")
+  bucketId   String?  @map("bucket_id") @db.Uuid
+  objectKey  String?  @map("object_key")
+  sizeBytes  BigInt   @map("size_bytes")
+  status     String   @default("pending") @db.VarChar(30)
+  retryCount Int      @default(0) @map("retry_count")
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  job    UploadJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  bucket Bucket?   @relation(fields: [bucketId], references: [id], onDelete: SetNull)
+
+  @@unique([jobId, chunkIndex])
+  @@map("upload_parts")
+}
+
+model StorageReservation {
+  id            String   @id @default(uuid()) @db.Uuid
+  bucketId      String   @map("bucket_id") @db.Uuid
+  jobId         String   @map("job_id") @db.Uuid
+  chunkIndex    Int      @map("chunk_index")
+  reservedBytes BigInt   @map("reserved_bytes")
+  status        String   @default("active") @db.VarChar(30)
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bucket Bucket    @relation(fields: [bucketId], references: [id], onDelete: Cascade)
+  job    UploadJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([bucketId, status])
+  @@index([status, expiresAt])
+  @@map("storage_reservations")
+}
+
+model SyncEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  sequenceNumber BigInt   @default(autoincrement()) @map("sequence_number")
+  userId         String   @map("user_id") @db.Uuid
+  fileId         String?  @map("file_id") @db.Uuid
+  deviceId       String?  @map("device_id") @db.Uuid
+  eventType      String   @map("event_type") @db.VarChar(50)
+  payload        Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file   FileNode? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  device Device?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, sequenceNumber])
+  @@map("sync_events")
+}
+
+model FileLock {
+  id        String   @id @default(uuid()) @db.Uuid
+  fileId    String   @map("file_id") @db.Uuid
+  deviceId  String   @map("device_id") @db.Uuid
+  lockToken String   @map("lock_token") @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  file   FileNode @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  device Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId])
+  @@map("file_locks")
+}
+
+model ShareLink {
+  id            String    @id @default(uuid()) @db.Uuid
+  fileId        String    @map("file_id") @db.Uuid
+  token         String    @unique @db.VarChar(64)
+  passwordHash  String?   @map("password_hash")
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  maxDownloads  Int?      @map("max_downloads")
+  downloadCount Int       @default(0) @map("download_count")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  file FileNode @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@map("share_links")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  deviceId     String?  @map("device_id") @db.Uuid
+  action       String   @db.VarChar(80)
+  resourceType String?  @map("resource_type") @db.VarChar(40)
+  resourceId   String?  @map("resource_id") @db.VarChar(64)
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}

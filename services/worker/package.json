@@ -1,0 +1,24 @@
+{
+  "name": "@clouddisk/worker",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "start:dev": "node --watch dist/main.js"
+  },
+  "dependencies": {
+    "@clouddisk/chunk-protocol": "workspace:*",
+    "@clouddisk/crypto": "workspace:*",
+    "@clouddisk/shared-types": "workspace:*",
+    "@clouddisk/storage-engine": "workspace:*",
+    "@prisma/client": "^6.2.1",
+    "bullmq": "^5.34.3",
+    "dotenv": "^16.4.7",
+    "ioredis": "^5.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}
